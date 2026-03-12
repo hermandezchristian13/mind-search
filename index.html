@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>MindSearch — Your Personal AI Memory</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Segoe UI', Arial, sans-serif; background: #0f0f1a; color: #e0e0e0; min-height: 100vh; display: flex; flex-direction: column; align-items: center; }
+    header { width: 100%; padding: 18px 30px; background: #1a1a2e; border-bottom: 1px solid #2a2a4a; display: flex; align-items: center; gap: 12px; }
+    header h1 { font-size: 1.4rem; color: #a78bfa; letter-spacing: 1px; }
+    header span { font-size: 0.85rem; color: #888; }
+    .hero { margin-top: 60px; text-align: center; padding: 0 20px; }
+    .hero h2 { font-size: 2.2rem; color: #c4b5fd; margin-bottom: 10px; }
+    .hero p { color: #888; font-size: 1rem; margin-bottom: 30px; }
+    .search-box { display: flex; width: 100%; max-width: 680px; gap: 10px; margin: 0 auto; }
+    .search-box textarea { flex: 1; padding: 14px 18px; border-radius: 12px; border: 1px solid #3a3a5c; background: #1a1a2e; color: #e0e0e0; font-size: 1rem; resize: vertical; min-height: 60px; outline: none; }
+    .search-box button { padding: 14px 24px; border-radius: 12px; border: none; background: #7c3aed; color: white; font-size: 1rem; cursor: pointer; align-self: flex-end; }
+    .search-box button:hover { background: #6d28d9; }
+    .search-box button:disabled { background: #444; cursor: not-allowed; }
+    .api-setup { margin: 30px auto 0; max-width: 680px; width: 100%; padding: 0 20px; }
+    .api-setup label { display: block; font-size: 0.85rem; color: #888; margin-bottom: 6px; }
+    .api-setup input { width: 100%; padding: 10px 14px; border-radius: 10px; border: 1px solid #3a3a5c; background: #1a1a2e; color: #e0e0e0; font-size: 0.9rem; outline: none; }
+    .api-hint { font-size: 0.78rem; color: #666; margin-top: 5px; }
+    .api-hint a { color: #a78bfa; }
+    .notes-section { margin: 40px auto 0; max-width: 680px; width: 100%; padding: 0 20px; }
+    .notes-section h3 { color: #a78bfa; margin-bottom: 12px; font-size: 1rem; }
+    .note-input-row { display: flex; gap: 10px; margin-bottom: 14px; }
+    .note-input-row input { flex: 1; padding: 10px 14px; border-radius: 10px; border: 1px solid #3a3a5c; background: #1a1a2e; color: #e0e0e0; font-size: 0.9rem; outline: none; }
+    .note-input-row button { padding: 10px 18px; border-radius: 10px; border: none; background: #4c1d95; color: white; cursor: pointer; font-size: 0.9rem; }
+    .notes-list { display: flex; flex-wrap: wrap; gap: 8px; }
+    .note-tag { background: #2a1a4e; border: 1px solid #4c1d95; color: #c4b5fd; padding: 5px 12px; border-radius: 20px; font-size: 0.83rem; display: flex; align-items: center; gap: 6px; }
+    .note-tag button { background: none; border: none; color: #888; cursor: pointer; font-size: 0.75rem; padding: 0; }
+    .response-area { margin: 30px auto 60px; max-width: 680px; width: 100%; padding: 0 20px; }
+    .response-card { background: #1a1a2e; border: 1px solid #3a3a5c; border-radius: 14px; padding: 20px 24px; white-space: pre-wrap; font-size: 0.95rem; line-height: 1.7; color: #ddd; }
+    .response-card.error { border-color: #7f1d1d; color: #fca5a5; background: #1f0000; }
+    .loading { text-align: center; color: #7c3aed; font-size: 0.95rem; padding: 20px; animation: pulse 1.4s ease-in-out infinite; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+  </style>
+</head>
+<body>
+<header>
+  <h1>🧠 MindSearch</h1>
+  <span>Your personal AI memory assistant</span>
+</header>
+<div class="hero">
+  <h2>Search your mind.</h2>
+  <p>Ask anything. Claude AI will help you think, remember, and connect ideas.</p>
+  <div class="search-box">
+    <textarea id="query" placeholder="What is on your mind? Ask a question, recall a memory, brainstorm an idea..." rows="2"></textarea>
+    <button id="searchBtn" onclick="doSearch()">Ask Claude</button>
+  </div>
+</div>
+<div class="api-setup">
+  <label for="apiKey">Your Anthropic API Key</label>
+  <input type="password" id="apiKey" placeholder="sk-ant-..." />
+  <p class="api-hint">Get a free key at <a href="https://console.anthropic.com" target="_blank">console.anthropic.com</a> then click API Keys</p>
+</div>
+<div class="notes-section">
+  <h3>Your Memory Notes (optional context for Claude)</h3>
+  <div class="note-input-row">
+    <input type="text" id="noteInput" placeholder="Add a memory or fact about yourself..." />
+    <button onclick="addNote()">+ Add</button>
+  </div>
+  <div class="notes-list" id="notesList"></div>
+</div>
+<div class="response-area" id="responseArea"></div>
+<script>
+  let notes = JSON.parse(localStorage.getItem('mindnotes') || '[]');
+  renderNotes();
+  document.getElementById('noteInput').addEventListener('keydown', function(e) { if(e.key==='Enter') addNote(); });
+
+  function renderNotes() {
+    const list = document.getElementById('notesList');
+    list.innerHTML = '';
+    notes.forEach(function(n, i) {
+      const tag = document.createElement('span');
+      tag.className = 'note-tag';
+      const btn = document.createElement('button');
+      btn.textContent = 'x';
+      btn.onclick = function() { removeNote(i); };
+      tag.textContent = n + ' ';
+      tag.appendChild(btn);
+      list.appendChild(tag);
+    });
+  }
+
+  function addNote() {
+    const input = document.getElementById('noteInput');
+    const val = input.value.trim();
+    if (!val) return;
+    notes.push(val);
+    localStorage.setItem('mindnotes', JSON.stringify(notes));
+    renderNotes();
+    input.value = '';
+  }
+
+  function removeNote(i) {
+    notes.splice(i, 1);
+    localStorage.setItem('mindnotes', JSON.stringify(notes));
+    renderNotes();
+  }
+
+  async function doSearch() {
+    const query = document.getElementById('query').value.trim();
+    const apiKey = document.getElementById('apiKey').value.trim();
+    const area = document.getElementById('responseArea');
+    const btn = document.getElementById('searchBtn');
+    if (!query) { alert('Please type a question first!'); return; }
+    if (!apiKey) { alert('Please enter your Anthropic API key above.'); return; }
+    btn.disabled = true;
+    area.innerHTML = '<div class="loading">Thinking...</div>';
+    const systemPrompt = notes.length > 0
+      ? 'You are a personal memory and thinking assistant. The user shared these notes: ' + notes.join('; ') + '. Use this to give personalized answers. Be concise and helpful.'
+      : 'You are a personal memory and thinking assistant. Help the user think clearly and connect ideas. Be concise and helpful.';
+    try {
+      const res = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-calls': 'true'
+        },
+        body: JSON.stringify({
+          model: 'claude-opus-4-5',
+          max_tokens: 1024,
+          system: systemPrompt,
+          messages: [{ role: 'user', content: query }]
+        })
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error ? err.error.message : 'API error ' + res.status);
+      }
+      const data = await res.json();
+      const text = data.content[0].text;
+      const div = document.createElement('div');
+      div.className = 'response-card';
+      div.textContent = text;
+      area.innerHTML = '';
+      area.appendChild(div);
+    } catch(e) {
+      area.innerHTML = '<div class="response-card error">Error: ' + e.message + '</div>';
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  document.getElementById('query').addEventListener('keydown', function(e) {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); doSearch(); }
+  });
+</script>
+</body>
+</html>
